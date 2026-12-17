@@ -3,7 +3,7 @@
 - **Document**: `context/code-build.md`
 - **Component**: Environment, Dependencies, Testing Harness & Quality Gates
 - **Target Stack**: Python 3.10+, `.venv` virtual environment, pytest, ruff, mypy
-- **Status**: Authoritative Build Specification
+- **Status**: Authoritative Build Specification. Nothing is built yet: `.venv`, the requirements files and `pyproject.toml` do not exist and are created by the first feature that needs them.
 - **Enforced by**: `.claude/rules/build.md` and the `guard-python-env.py` hook (mirrored in `.agents/`)
 
 ---
@@ -14,19 +14,21 @@ This project has no compile step. "Building" means creating a clean, reproducibl
 
 1. **Project-local environment**: every Python command runs through `.venv`. Nothing is installed globally, so this project cannot break (or be broken by) other Python projects on the machine.
 2. **Pinned dependencies**: `requirements.txt` (runtime) and `requirements-dev.txt` (test and lint tools) pin exact versions, so a fresh clone behaves the same.
-3. **Offline, deterministic tests**: the suite uses a fake LLM client and a mocked HTTP transport (`httpx.MockTransport`). It costs nothing, needs no API key, never touches the network, and gives the same result every run. This matters more here than in project 01, because search and fetch would otherwise make tests depend on live websites.
-4. **Secrets stay out of the repo**: keys live in `.env`; only `.env.example` is committed.
-5. **Live runs are opt-in**: the real LLM and the real search API and websites are only used by `python -m assistant` and by tests marked `live`.
+3. **Offline, deterministic tests**: the suite uses a fake LLM client and a temporary folder (pytest `tmp_path`) as the sandbox. It costs nothing, needs no API key, never touches the network, never touches real user files, and gives the same result every run.
+4. **Safe by construction**: the agent can rename files, so the build process never points it at real data. Tests use `tmp_path`. Manual runs use the git-ignored `sandbox/` folder with throwaway sample files.
+5. **Secrets stay out of the repo**: keys live in `.env`; only `.env.example` is committed.
+6. **Live runs are opt-in**: the real LLM is only used by `python -m assistant` and by tests marked `live`.
 
 ```mermaid
 flowchart TD
     Sys["System Python 3.10+<br/>(used once)"] -->|python -m venv .venv| Venv[".venv/"]
     Req["requirements.txt<br/>requirements-dev.txt"] -->|pip install -r| Venv
-    Venv --> Tests["pytest -q<br/>(fake LLM + mock HTTP, offline)"]
+    Venv --> Tests["pytest -q<br/>(fake LLM + tmp_path sandbox, offline)"]
     Venv --> Lint["ruff check . / ruff format --check ."]
     Venv --> Types["mypy src"]
-    Venv --> Run["python -m assistant<br/>(real LLM + search + web, needs .env)"]
-    Env[".env<br/>(API keys, git-ignored)"] --> Run
+    Venv --> Run["python -m assistant<br/>(real LLM, needs .env, works on SANDBOX_DIR)"]
+    Env[".env<br/>(API key, SANDBOX_DIR, git-ignored)"] --> Run
+    Box["sandbox/<br/>(throwaway sample files, git-ignored)"] --> Run
 ```
 
 ---
@@ -39,19 +41,20 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pip install -e .     # makes `python -m assistant` work from src/
-Copy-Item .env.example .env   # then put your real API keys in .env
+Copy-Item .env.example .env   # then put your real API key in .env
+New-Item -ItemType Directory -Force sandbox        # throwaway folder with sample files for manual runs
 ```
 
 Suggested starting contents:
 
 | File | Contents |
 |---|---|
-| `requirements.txt` | `python-dotenv`, `httpx` (LLM-independent HTTP for `search` and `fetch`), `jsonschema` (or `pydantic`), plus the chosen provider SDK if you use one. Add an HTML parsing library (for example `beautifulsoup4`) only if the standard library `html.parser` is not enough for `tools/_html.py`. Pin versions. |
+| `requirements.txt` | `python-dotenv`, `jsonschema` (or `pydantic`) for argument validation, plus the HTTP library or provider SDK that `llm.py` uses. Choose it when `llm.py` is built, as in project 01. No HTML or search libraries are needed. Pin versions. |
 | `requirements-dev.txt` | `pytest`, `ruff`, `mypy`, `types-jsonschema` (and `graphify` if you use the knowledge graph). Pin versions. |
-| `.env.example` | `LLM_API_KEY=your-key-here`, `MODEL_NAME=your-model-name`, and `SEARCH_API_KEY=your-search-key-here` (omit if the chosen search API needs no key), plus optional overrides for limits such as `MAX_ITERATIONS`. Names are provider-neutral; see `specs/config-loading.md`. |
-| `.gitignore` | `.venv/`, `.env`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `graphify-out/` |
+| `.env.example` | `LLM_API_KEY=your-key-here`, `MODEL_NAME=your-model-name`, `SANDBOX_DIR=sandbox` (a relative path is resolved against the project root; use a dedicated folder, never a folder of real documents), plus optional overrides for limits such as `MAX_ITERATIONS`, `MAX_FILE_CHARS` and `MAX_READ_BYTES`. Names are provider-neutral; see `specs/config-loading.md` once it exists. |
+| `.gitignore` | `.venv/`, `.env`, `sandbox/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `graphify-out/` |
 
-The search API is Tavily (decided in S2-T4, see `docs/search-api.md`), so `SEARCH_API_KEY` is a Tavily key and is required for live search. Offline tests do not need it.
+Offline tests need no key and no `SANDBOX_DIR`: they build their own sandbox in `tmp_path`.
 
 ---
 
@@ -60,18 +63,19 @@ The search API is Tavily (decided in S2-T4, see `docs/search-api.md`), so `SEARC
 | Action | Command |
 |---|---|
 | **Run tests** | `.\.venv\Scripts\python.exe -m pytest -q` |
-| **Run one test** | `.\.venv\Scripts\python.exe -m pytest -q tests\test_agent_guards.py -k max_iterations` |
+| **Run one test** | `.\.venv\Scripts\python.exe -m pytest -q tests\test_sandbox.py -k symlink` |
 | **Lint** | `.\.venv\Scripts\python.exe -m ruff check .` |
 | **Auto-fix lint** | `.\.venv\Scripts\python.exe -m ruff check . --fix` |
 | **Format** | `.\.venv\Scripts\python.exe -m ruff format .` |
 | **Format check** | `.\.venv\Scripts\python.exe -m ruff format --check .` |
 | **Type check** | `.\.venv\Scripts\python.exe -m mypy src` |
-| **Run the research agent** | `.\.venv\Scripts\python.exe -m assistant` |
-| **Run with the reasoning trace** | `.\.venv\Scripts\python.exe -m assistant --trace` (also `--save-trace <path>` to write the trace to a file, and `-v` / `-vv` for logging) |
-| **Live smoke test** (real LLM, search and web; opt-in) | `.\.venv\Scripts\python.exe -m pytest -q -m live` |
+| **Run the file assistant** | `.\.venv\Scripts\python.exe -m assistant` (works inside `SANDBOX_DIR` only) |
+| **Live smoke test** (real LLM, throwaway files; opt-in) | `.\.venv\Scripts\python.exe -m pytest -q -m live` |
 | **Add a dependency** | install it with `.\.venv\Scripts\python.exe -m pip install <pkg>`, then pin it in the right requirements file |
 
 Never call the global `python`, `pip`, `pytest`, `ruff`, or `mypy`. The hook denies it.
+
+Exact CLI flags (for example a log level or a transcript option) are decided when `cli.py` is built, and this table is updated then.
 
 ---
 
@@ -79,17 +83,19 @@ Never call the global `python`, `pip`, `pytest`, `ruff`, or `mypy`. The hook den
 
 A feature is ready to commit only when all four pass:
 
-1. **Tests**: `pytest -q` is green. New logic has tests for the happy path and the failure paths listed in [`coding-standards.md`](coding-standards.md) section 8, including empty search results, fetch failures, oversized pages and blocked URLs where the feature touches them.
+1. **Tests**: `pytest -q` is green. New logic has tests for the happy path and the failure paths listed in [`coding-standards.md`](coding-standards.md) section 9. A feature that touches paths or file tools needs hostile-path tests (`..`, absolute paths, symlinks, name clashes).
 2. **Lint**: `ruff check .` reports nothing.
 3. **Format**: `ruff format --check .` reports nothing.
 4. **Types**: `mypy src` reports nothing.
 
-Two further checks are done by hand, before a feature that touches the loop or the tools is called done:
+Two further checks are done by hand, before a feature that touches the loop, the tools or the sandbox guard is called done:
 
-- **Trace review**: run at least one multi-hop question from `docs/questions.md` (live, opt-in) and read the trace. Check that each step has a Thought, an Action and an Observation, and that the run ends by answer or by the step limit. Save good and bad traces under `docs/traces/`.
+- **Scenario review**: run at least one scenario from `docs/scenarios.md` (live, opt-in) against the throwaway `sandbox/` folder, including one escape attempt, and read what happened. Check that refused requests came back as observations, that nothing outside `sandbox/` changed, and that the files inside ended up in the expected state. Save good and bad transcripts under `docs/transcripts/`.
 - **Notes**: add what failed and what you learned to `README.md` (this is a project deliverable).
 
-The real `pyproject.toml` (this is what is in the repo; `pip install -e .` uses the `[build-system]` and `[project]` tables):
+Symlink and junction tests: creating a symlink on Windows needs Developer Mode or an elevated shell. Those tests try to create the link and `pytest.skip` with a clear reason if the OS refuses. A skipped escape test is not a pass, so run them at least once on a machine where they can run, and note the result in `README.md`.
+
+The proposed `pyproject.toml` (created with the first feature; `pip install -e .` uses the `[build-system]` and `[project]` tables):
 
 ```toml
 [build-system]
@@ -97,7 +103,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "react-research-agent"
+name = "personal-file-assistant"
 version = "0.1.0"
 requires-python = ">=3.10"
 
@@ -109,7 +115,7 @@ line-length = 100
 target-version = "py310"
 
 [tool.ruff.format]
-# ruff 0.17 also formats Python code blocks inside Markdown; keep the spec docs as written.
+# ruff also formats Python code blocks inside Markdown; keep the spec docs as written.
 exclude = ["*.md"]
 
 [tool.ruff.lint]
@@ -132,7 +138,7 @@ markers = [
 ]
 ```
 
-Add `"tests/**" = [..., "S104"]` or similar ignores only when a test genuinely needs them (for example a hostile-URL test string such as `http://0.0.0.0`), and keep the ignore as narrow as possible.
+Add further `tests/**` ignores only when a test genuinely needs them, and keep each ignore as narrow as possible.
 
 ---
 
@@ -147,10 +153,10 @@ CI is not needed for a solo learning project. If you add it, use GitHub Actions 
 - run: pytest -q && ruff check . && ruff format --check . && mypy src
 ```
 
-Never put real API keys in CI for the default test run; the suite is offline, and `live` tests stay skipped.
+Never put real API keys in CI for the default test run; the suite is offline, and `live` tests stay skipped. CI runners are usually Linux, so path tests that depend on Windows behavior (drive letters, reserved names) must be written to run on any OS or skip cleanly.
 
 ---
 
 ## 6. Docker
 
-Not used in this project. Project 06 (coding agent) introduces Docker for sandboxing generated code. Note that `fetch` runs in the normal process, so its safety comes from the URL guard, size caps and timeouts described in `coding-standards.md`, not from a sandbox.
+Not used in this project. Project 06 (coding agent) introduces Docker for sandboxing generated code. Here the sandbox is a path guard in `tools/_sandbox.py`, not OS-level isolation, so its safety comes from the guard, the three-tool limit and the size caps described in `coding-standards.md`. Whether to add an OS-level restriction on top is an open question in `project-overview.md`; if it is answered yes, update this section.

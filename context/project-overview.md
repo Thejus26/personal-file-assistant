@@ -1,42 +1,50 @@
-# Project Overview: 02. ReAct-style research agent
+# Project Overview: 03. Personal file assistant
 
 - **Level:** Beginner
-- **Status:** Complete
+- **Status:** Not started
 - **Part of:** Agentic AI Learning Projects (see `../../README.md`)
 
 ## Purpose
-Learn how an agent reasons across multiple lookups, decides when it is done, and recovers from tool errors.
+Learn how to give an agent real permissions safely: letting it act on the filesystem while keeping it confined to a folder you control.
 
 ## Goal
-Give the agent search and fetch tools and have it answer questions that need several lookups, for example: "Compare the populations of the three largest cities in Kerala."
+Build an agent that can list, read, summarize, and rename files inside a sandboxed folder, for example: "What's in my notes folder? Summarize `meeting-2024-03.txt`, then rename it to `2024-03-meeting-summary.txt`."
 
 ## What you'll learn
-- Reasoning traces (Thought -> Action -> Observation)
-- Stopping conditions
-- Handling tool errors
+- Granting an agent real capabilities (file access) with least privilege
+- Sandboxing: confining every operation to one root folder
+- Guarding against path traversal and other escapes
+- Treating file contents as untrusted data, not instructions
+- Handling tool errors (missing file, name clash, bad path) gracefully
 
 ## Scope
 **In scope**
-- `search` and `fetch` (page retrieval) tools
-- A ReAct-style loop that logs its reasoning trace
-- Explicit stop conditions (answer found, step limit reached)
-- Graceful handling of failed/empty tool calls
+- A single sandbox folder that is the only place the agent can touch
+- `list`, `read`, `summarize` and `rename` capabilities (summarizing is done by the model over the file text)
+- Path validation on every call: resolve the path and reject anything outside the sandbox (`..`, absolute paths, symlinks that leave the folder)
+- Safe rename: no overwriting existing files, no moving files out of the sandbox
+- Caps on how much file content is passed back to the model
+- Graceful handling of failed calls (missing file, unreadable or binary file, rename clash)
 
 **Out of scope**
+- Deleting files, writing new content, executing files, or any access outside the sandbox
 - Persistent memory, vector retrieval, multi-agent setups
 
 ## Suggested stack (to confirm when starting)
-- Python, reusing the loop from project 01
-- A search API plus an HTTP fetch/HTML-to-text step
+- Python, reusing the tool-calling loop from the earlier projects
+- `pathlib` for path handling and sandbox checks
+- A plain-text sample folder as the sandbox for development and tests
 
 ## Deliverables
-- Working research agent
-- A small set of multi-hop test questions with the agent's traces
-- Notes in `../README.md` on failures and lessons
+- Working file assistant
+- A small set of test scenarios, including attempts to escape the sandbox (for example `../secret.txt`, an absolute path, a symlink) and the agent's behavior on each
+- Notes in `README.md` on failures and lessons
 
 ## Depends on
-`01-tool-calling-assistant` (core tool-calling loop).
+`01-tool-calling-assistant` (core tool-calling loop). It can also reuse error-handling and trace-logging ideas from `02-react-research-agent`.
 
 ## Open questions
-- Which search API to use? **Resolved (S2-T4):** Tavily Search API (`docs/search-api.md`).
-- How to limit page content passed back to the model? **Resolved:** `MAX_PAGE_CHARS` (6000), `MAX_OBSERVATION_CHARS` (8000), and `MAX_FETCH_BYTES` (1_000_000) in `src/assistant/config.py`; live runs showed these caps were not the bottleneck.
+- How to enforce the sandbox: path resolution checks only, or an additional OS-level restriction?
+- Should `rename` require explicit user confirmation before it runs?
+- Which file types to support, and how to handle large or binary files?
+- How to limit file content passed back to the model (character cap, truncation marker)?
