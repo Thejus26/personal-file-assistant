@@ -44,7 +44,7 @@ Build an agent that can list, read, summarize, and rename files inside a sandbox
 `01-tool-calling-assistant` (core tool-calling loop). It can also reuse error-handling and trace-logging ideas from `02-react-research-agent`.
 
 ## Open questions
-- How to enforce the sandbox: path resolution checks only, or an additional OS-level restriction?
+- **Resolved:** How to enforce the sandbox — Option A (path checks only; affects `tools/_sandbox.py`). See [docs/sandbox-decision.md](../docs/sandbox-decision.md).
 - Should `rename` require explicit user confirmation before it runs?
 - Which file types to support, and how to handle large or binary files?
 - How to limit file content passed back to the model (character cap, truncation marker)?

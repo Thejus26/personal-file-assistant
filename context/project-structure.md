@@ -198,8 +198,10 @@ A refused path (for example `../secret.txt`) is not a crash. The guard raises, t
 
 When a feature adds, moves or removes a module, update sections 2 and 3 in the same commit, and mark it in `context/current-feature.md`.
 
+Settled decisions:
+- **How to enforce the sandbox**: path checks only (option A), see [`docs/sandbox-decision.md`](../docs/sandbox-decision.md). Affects `tools/_sandbox.py` and `tests/test_sandbox.py`; no new module is added.
+
 Open decisions from `project-overview.md` that will change this file once settled:
-- **How to enforce the sandbox** (path checks only, or an extra OS-level restriction): affects `tools/_sandbox.py` and `test_sandbox.py`.
 - **Whether `rename` needs user confirmation**: affects `cli.py` (a confirm callback) and the tool wiring in `tools/__init__.py`.
 - **Which file types to support and how to treat large or binary files**: affects `tools/read_file.py` and `tools/_text.py`.
 - **How to cap the content passed to the model**: the limits in `config.py` (`MAX_FILE_CHARS`, `MAX_OBSERVATION_CHARS`).
