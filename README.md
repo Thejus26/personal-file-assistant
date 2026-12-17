@@ -46,5 +46,6 @@ Set-Content -Path sandbox\archive\old-notes.txt -Value @("Old notes from 2023.",
 - **Check-then-use race:** After `resolve_in_sandbox` returns, a symlink could be swapped in before the caller uses the path. Tools call the guard immediately before the single filesystem operation and use only the returned path; defending against a malicious local user who can alter the sandbox during a run is a non-goal.
 
 ## Notes: what failed / what I learned
+- **Tool registry (`jsonschema` over `pydantic`):** Tool schemas are already JSON Schemas sent to the LLM, so validating with `jsonschema.Draft202012Validator` keeps a single source of truth without duplicating model definitions.
 - (fill in as you build)
 
