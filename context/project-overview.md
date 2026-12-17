@@ -46,5 +46,5 @@ Build an agent that can list, read, summarize, and rename files inside a sandbox
 ## Open questions
 - **Resolved:** How to enforce the sandbox — Option A (path checks only; affects `tools/_sandbox.py`). See [docs/sandbox-decision.md](../docs/sandbox-decision.md).
 - Should `rename` require explicit user confirmation before it runs?
-- Which file types to support, and how to handle large or binary files?
+- **Resolved:** Which file types to support, and how to handle large or binary files — UTF-8 text files only (refuse binary files containing NUL bytes in the first 8,192 bytes or >30% U+FFFD replacement characters after UTF-8 decoding); cap reads at `max_read_bytes` and returned text at `max_file_chars` with a truncation notice.
 - How to limit file content passed back to the model (character cap, truncation marker)?
