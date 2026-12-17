@@ -1,9 +1,8 @@
-.claude/
-.agents/
 .venv/
 .env
 .env.*
 !.env.example
+sandbox/
 build/
 dist/
 __pycache__/
