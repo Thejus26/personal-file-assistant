@@ -202,6 +202,6 @@ Settled decisions:
 - **How to enforce the sandbox**: path checks only (option A), see [`docs/sandbox-decision.md`](../docs/sandbox-decision.md). Affects `tools/_sandbox.py` and `tests/test_sandbox.py`; no new module is added.
 
 Open decisions from `project-overview.md` that will change this file once settled:
-- **Whether `rename` needs user confirmation**: affects `cli.py` (a confirm callback) and the tool wiring in `tools/__init__.py`.
+- **Whether `rename` needs user confirmation**: **Decided: yes** — `rename_file` accepts a `ConfirmRename` callback, wired in `tools/__init__.py` and prompted in `cli.py`.
 - **Which file types to support and how to treat large or binary files**: affects `tools/read_file.py` and `tools/_text.py`.
 - **How to cap the content passed to the model**: the limits in `config.py` (`MAX_FILE_CHARS`, `MAX_OBSERVATION_CHARS`).
