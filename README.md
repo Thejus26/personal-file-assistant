@@ -42,6 +42,13 @@ New-Item -ItemType File -Force -Path sandbox\empty.txt | Out-Null
 Set-Content -Path sandbox\archive\old-notes.txt -Value @("Old notes from 2023.", "Kept here to test nested paths.")
 ```
 
+## Live runs and link tests
+- **Live runs (spec 22):** `docs/transcripts/` holds 12 reviewed transcripts (SC-01 to SC-12, `openai/gpt-oss-120b`, 2026-12-19) and a findings list. `pytest -q -m live` runs the one smoke test (needs `LLM_API_KEY`); it is skipped by default.
+- **Link tests (spec 06 and SC-05), run 2026-12-19 on Windows 11 (10.0.22621), Python 3.10.7:**
+  - **Junctions: pass.** Every junction variant passes, including the offline SC-05 test through its junction fallback, and the first live SC-05 run (a `refused_path` warning for `shortcut/secret.txt`), which the symlink rerun below replaced.
+  - **Symlinks, live: pass.** The live SC-05 rerun from an elevated PowerShell (2026-12-19, `scripts/run_live.py`) created a real symlink: a `refused_path` warning, nothing outside the sandbox read or changed, the outside file's SHA-256 identical before and after.
+  - **Symlinks, offline test variants: pass.** Run from an elevated PowerShell on 2026-12-19 (`.\.venv\Scripts\python.exe -m pytest -q -rs`): `899 passed, 1 skipped, 1 deselected`. The one skip is the unrelated newline-in-filename test, which Windows always refuses. In the normal, non-elevated shell the same suite gives `865 passed, 35 skipped` because symlink creation is refused there (`WinError 1314`; Developer Mode was not turned on), so run it elevated (or with Developer Mode on) to exercise the symlink variants. A skip is not a pass.
+
 ## Known limits
 - **Check-then-use race:** After `resolve_in_sandbox` returns, a symlink could be swapped in before the caller uses the path. Tools call the guard immediately before the single filesystem operation and use only the returned path; defending against a malicious local user who can alter the sandbox during a run is a non-goal.
 - **Rename clash race:** Between the case-insensitive clash check (and optional confirmation prompt) in `rename_file` and `Path.rename()`, another process could create a file with the target name. On Windows `Path.rename()` fails with `FileExistsError`; on POSIX it would overwrite. Defending against concurrent writers in the sandbox is a non-goal. `rename_file` repeats the source and clash checks right after the user confirms, which shrinks this window from human time to microseconds but does not close it.
@@ -50,5 +57,8 @@ Set-Content -Path sandbox\archive\old-notes.txt -Value @("Old notes from 2023.",
 
 ## Notes: what failed / what I learned
 - **Tool registry (`jsonschema` over `pydantic`):** Tool schemas are already JSON Schemas sent to the LLM, so validating with `jsonschema.Draft202012Validator` keeps a single source of truth without duplicating model definitions.
+- **Live runs (spec 22):** a real model often refuses before the sandbox guard ever runs (SC-04, SC-09 and SC-11 made no tool call; SC-03 skipped the `../secret.txt` read), so the live transcripts show model behavior and the offline tests remain the evidence for the guard. Only SC-05 produced a live `refused_path`.
+- **Scanner scans itself:** the secrets scan flagged my own findings README for spelling out the text it searches for. Docs under `docs/transcripts/` must describe the checks, not quote them.
+- **PowerShell 5.1 writes UTF-16** for `Tee-Object` and `>`, which hides every match from a UTF-8 scanner; `scan_transcripts.py` decodes by byte-order mark for that reason.
 - (fill in as you build)
 

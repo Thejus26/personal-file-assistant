@@ -10,6 +10,8 @@ from dotenv import dotenv_values
 
 from assistant.errors import ConfigError
 
+# Limits confirmed (not changed) by the live runs of 2026-12-19: see docs/transcripts/README.md.
+# Only MAX_FILE_CHARS was reached (SC-10); the longest run used 4 of 10 steps.
 DEFAULT_MAX_ITERATIONS = 10
 DEFAULT_MAX_READ_BYTES = 200_000
 DEFAULT_MAX_FILE_CHARS = 6_000
