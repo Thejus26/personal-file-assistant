@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from assistant.errors import MaxIterationsError
+from assistant.errors import MaxIterationsError, ToolError
 from assistant.llm import LLMClient
-from assistant.models import Message, ToolResult
+from assistant.models import Message, ToolRequest, ToolResult
 from assistant.tools.registry import ToolRegistry
 
 
@@ -44,6 +44,18 @@ class Agent:
         """Clear the in-process conversation history."""
         self._history.clear()
 
+    def _dispatch(self, request: ToolRequest) -> ToolResult:
+        """Execute one tool request and convert ToolError into an error observation."""
+        try:
+            content = self._registry.execute(request.name, request.arguments)
+        except ToolError as exc:
+            return ToolResult(
+                tool_call_id=request.id,
+                content=f"Error: {exc}",
+                is_error=True,
+            )
+        return ToolResult(tool_call_id=request.id, content=content)
+
     def run(self, user_input: str) -> str:
         """Send user input through the tool-calling loop and return the final answer."""
         if not user_input.strip():
@@ -68,15 +80,9 @@ class Agent:
                 self._history.append(Message.assistant(response.text, response.tool_requests))
 
                 for request in response.tool_requests:
-                    # Hook point (spec 15): catch ToolError here, per request, and record an
-                    # error observation so every later request still gets a result.
-                    content = self._registry.execute(request.name, request.arguments)
+                    result = self._dispatch(request)
                     # Hook point (spec 16): truncate content to self._max_observation_chars.
-                    self._history.append(
-                        Message.tool(
-                            ToolResult(tool_call_id=request.id, content=content),
-                        )
-                    )
+                    self._history.append(Message.tool(result))
             except BaseException:
                 # A failed run() must not leave a half-finished turn behind (for example an
                 # assistant message whose tool requests have no results), so the next call
@@ -84,5 +90,5 @@ class Agent:
                 del self._history[saved_len:]
                 raise
 
-        # Hook point (spec 15): iteration-bound handling and trace/rollback policy.
+        # Outside the try block so history stays intact with every tool request answered.
         raise MaxIterationsError(self._max_iterations)

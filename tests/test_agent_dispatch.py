@@ -9,7 +9,7 @@ import pytest
 
 from assistant.agent import Agent
 from assistant.config import Settings
-from assistant.errors import MaxIterationsError, UnknownToolError
+from assistant.errors import MaxIterationsError
 from assistant.models import LLMResponse, Message, ToolRequest, ToolResult, ToolSchema
 from assistant.tools import build_default_registry
 from assistant.tools.registry import ToolRegistry
@@ -214,61 +214,6 @@ def test_final_answer_on_the_last_allowed_iteration_succeeds() -> None:
 
     assert agent.run("Go") == "done"
     assert len(llm.calls) == 2
-    assert_history_valid(agent.history)
-
-
-def test_tool_error_propagates_and_rolls_back_the_failed_run() -> None:
-    """Temporary spec 14 behavior: ToolError propagates, but history stays valid.
-
-    Spec 15 replaces this with an error observation returned to the model.
-    """
-    llm = FakeLLM([final("Prior answer"), tool_call("missing_tool", {}, id="c1")])
-    agent = Agent(
-        llm,
-        build_echo_registry(),
-        system_prompt="SYS",
-        max_iterations=3,
-        max_observation_chars=1000,
-    )
-    agent.run("Prior question")
-    before = agent.history
-
-    with pytest.raises(UnknownToolError):
-        agent.run("Call unknown tool")
-
-    assert agent.history == before
-    assert_history_valid(agent.history)
-
-
-def test_tool_error_mid_reply_leaves_no_dangling_tool_requests() -> None:
-    """[ok, unknown] in one reply: the earlier tool ran, but history has no half-answered turn."""
-    ran: list[str] = []
-    llm = FakeLLM(
-        [
-            tool_calls(
-                ToolRequest(id="c1", name="echo", arguments={"text": "first"}),
-                ToolRequest(id="c2", name="missing_tool", arguments={}),
-            ),
-            final("recovered"),
-        ]
-    )
-    agent = Agent(
-        llm,
-        build_echo_registry(ran),
-        system_prompt="SYS",
-        max_iterations=3,
-        max_observation_chars=1000,
-    )
-
-    with pytest.raises(UnknownToolError):
-        agent.run("Two calls, one bad")
-
-    assert ran == ["first"]
-    assert agent.history == ()
-
-    # The agent is still usable: the next run sends a valid history to the model.
-    assert agent.run("Try again") == "recovered"
-    assert_history_valid(llm.calls[-1][0])
     assert_history_valid(agent.history)
 
 
