@@ -4,7 +4,7 @@ Guidance for Claude Code in this repository.
 
 ## Project
 
-**03. Personal file assistant** (beginner, status: not started). A learning project in the Agentic AI Learning Projects series.
+**03. Personal file assistant** (beginner, status: complete). A learning project in the Agentic AI Learning Projects series.
 
 An agent that can **list, read, summarize and rename files inside a sandboxed folder**. The point of the project is learning to give an agent real permissions safely, so the sandbox matters more than any single feature. Full scope: `context/project-overview.md`.
 
@@ -28,12 +28,12 @@ All Python runs through the project's `.venv`. Never use global `python`, `pip`,
 | Create environment (once) | `python -m venv .venv` |
 | Install runtime deps | `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` |
 | Install dev deps | `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt` |
+| Editable install | `.\.venv\Scripts\python.exe -m pip install -e .` |
+| Run the assistant | `.\.venv\Scripts\python.exe -m assistant` |
 | Run tests | `.\.venv\Scripts\python.exe -m pytest -q` |
 | Lint | `.\.venv\Scripts\python.exe -m ruff check .` |
 | Format check | `.\.venv\Scripts\python.exe -m ruff format --check .` |
 | Type check | `.\.venv\Scripts\python.exe -m mypy src` |
-
-The environment and the requirements files do not exist yet. Create them when the first feature needs them.
 
 ## Working rules
 
@@ -50,12 +50,10 @@ The environment and the requirements files do not exist yet. Create them when th
 
 - `context/project-overview.md`: scope and goals (source of truth for this file).
 - `context/` also holds `coding-standards.md`, `project-structure.md`, `code-build.md`, `ai-interaction.md` and `specs/`.
-- `.claude/`: settings, hooks, rules, skills and the `code-scanner` agent. `.agents/` is the same configuration for another agent runtime.
-- `README.md`: goal and "what failed / what I learned" notes. Fill these in as you build.
-
-## Known stale docs
-
-`context/coding-standards.md`, `context/project-structure.md`, `context/ai-interaction.md`, `context/current-feature.md`, `.claude/rules/python-standards.md` and the `code-scanner` agent still describe project 02 (the ReAct research agent: search/fetch tools, `MAX_ITERATIONS`, URL guards). Where they disagree with `context/project-overview.md`, the overview wins. Update them before relying on them for this project.
+- `.claude/`: local settings, hooks, rules, skills and the `code-scanner` agent (git-ignored). `.agents/` is the same local configuration for another agent runtime (also git-ignored).
+- `scripts/`: `live_setup.py`, `run_live.py`, and `scan_transcripts.py` for live runs and transcript checks.
+- `docs/`: `llm-provider.md`, `sandbox-decision.md`, `scenarios.md`, and `transcripts/`.
+- `README.md`: setup, usage, safety model, live-run/link results, known limits, and "what failed / what I learned" notes.
 
 ## Graphify
 

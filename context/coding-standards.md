@@ -39,7 +39,7 @@ flowchart TD
 - Line length 100, 4-space indent, double quotes (ruff format defaults).
 - Type hints on every function signature. Use `X | None` instead of `Optional[X]`, and built-in generics (`list[str]`, `dict[str, Any]`).
 - Docstrings on public modules, classes and functions. A one-line summary is enough.
-- Prefer `pathlib.Path` over string paths, f-strings, and `dataclasses` or `pydantic` models for structured data.
+- Prefer `pathlib.Path` over string paths, f-strings (except `logger.*` calls, which use lazy `%s` formatting), and `dataclasses` for structured data. Tool argument validation uses `jsonschema.Draft202012Validator` (not `pydantic`).
 - No mutable default arguments, no wildcard imports, no `global` state for configuration.
 
 ### 2.1 Import Grouping
@@ -95,9 +95,9 @@ Known limit: a check followed by an operation leaves a small window in which a p
 
 ### 4.3 The three tools
 - **`list_files`**: lists entries (name, file or folder, size) of the sandbox or a subfolder, up to `MAX_LIST_ENTRIES`. Symlinks that point outside the root are not followed and are not listed as normal files. An empty folder is a normal observation.
-- **`read_file`**: reads one regular file through the guard. Reads at most `MAX_READ_BYTES`, decodes as UTF-8 with replacement for bad bytes, and refuses files that look binary (for example a NUL byte in the first block) with a clear message. The returned text is cleaned and capped at `MAX_FILE_CHARS` with a visible truncation marker. An empty file is a normal observation.
-- **`rename_file`**: renames one existing file. The old path goes through the guard. The new name is a plain file name: no separators, no `..`, no reserved names, not empty, and the same checks as in 4.2. The target is always in the same folder as the source, so a rename can never move a file out of the sandbox. If the target already exists (compared case-insensitively on Windows), the rename is refused. Because `Path.rename` silently overwrites on some platforms, the existence check is mandatory and has its own test.
-- If the project adds user confirmation for rename, `cli.py` owns the prompt and the tool receives a confirm callback. The tool never decides on its own that confirmation can be skipped.
+- **`read_file`**: reads one regular UTF-8 text file through the guard. Reads at most `MAX_READ_BYTES` (default `200000`), refuses files that look binary (a NUL byte in the first 8,192 bytes, or >30% U+FFFD replacement characters after UTF-8 decoding with replacement) with a clear message. The returned text is cleaned and capped at `MAX_FILE_CHARS` (default `6000`) with a visible truncation marker. An empty file is a normal observation.
+- **`rename_file`**: renames one existing regular file (links are refused via `_lexical_source()` and `lstat()`). The old path goes through the guard. The new name is a plain file name: no separators, no `..`, no reserved names, not empty, and the same checks as in 4.2 (applied on every OS). The target is always in the same folder as the source, so a rename can never move a file out of the sandbox. If the target already exists (compared case-insensitively on every OS), the rename is refused. Because `Path.rename` silently overwrites on some platforms, the existence check is mandatory and has its own test.
+- User confirmation for rename is required in the CLI: `cli.py` owns the `[y/N]` prompt and passes a `ConfirmRename` callback into `build_default_registry(settings, confirm_rename)`. `rename_file` re-checks both the source and the target clash immediately after confirmation. Declining returns a normal (non-error) observation.
 
 ### 4.4 Summarizing
 There is no `summarize` tool. The model summarizes the text returned by `read_file`. A file too large for one read is summarized from the truncated text, and the truncation marker tells the model that it only saw part.
@@ -138,7 +138,7 @@ class SandboxError(ToolError):
 
 ## 6. Agent-Loop Invariants
 
-1. **Bounded**: hitting `MAX_ITERATIONS` raises `MaxIterationsError`. The error carries the history or step summary so far.
+1. **Bounded**: hitting `MAX_ITERATIONS` (default `10`) raises `MaxIterationsError(iterations)` carrying the step count, while `agent.history` retains the messages recorded so far.
 2. **Stops on a final answer**: a model reply with no tool request ends the loop.
 3. **Valid history**: the assistant turn that contains the tool request is appended first, then one tool result per request (matching IDs, same order), all before the next model call.
 4. **All requests handled**: if the model asks for several tools in one turn (for example two `read_file` calls), every one is executed and answered.

@@ -4,7 +4,7 @@
 - **Component**: Architecture, Repository Layout & Module Organization
 - **Reference Documents**: [`project-overview.md`](project-overview.md), [`specs/spec-roadmap.md`](specs/spec-roadmap.md), [`coding-standards.md`](coding-standards.md), [`code-build.md`](code-build.md)
 - **Target Architecture**: Small Python 3.10+ package with a hand-written tool-calling loop (no framework), reusing the core loop from `01-tool-calling-assistant`, plus a sandbox guard that every file tool must pass through
-- **Status**: Proposed layout, nothing built yet. Adjust it when the code needs it, and update this file in the same change.
+- **Status**: Implemented layout matching the final code (specs 01–22). Update this file whenever a module is added, moved, or removed.
 
 ---
 
@@ -65,60 +65,79 @@ Principles:
 │   ├── ai-interaction.md
 │   ├── current-feature.md    # the feature being built (managed by /feature)
 │   ├── feature-history.md    # archive of completed features
-│   ├── specs/                # spec-roadmap.md (task list) + one spec per task, loaded with /feature load <name>
-│   ├── research/             # research prompts for /research (created when needed)
-│   └── errors/               # error reports and ledger for /error (created when needed)
-├── docs/                     # write-ups (created when needed)
-│   ├── scenarios.md          # test scenarios, including sandbox-escape attempts
-│   └── transcripts/          # saved agent runs, one file per scenario
+│   └── specs/                # spec-roadmap.md (task list) + specs 01–23
+├── docs/                     # write-ups and saved live runs
+│   ├── llm-provider.md       # Groq API request/reply formats and model choice
+│   ├── sandbox-decision.md   # Option A sandbox enforcement decision
+│   ├── scenarios.md          # SC-01 to SC-12 definitions and coverage map
+│   └── transcripts/          # README.md (findings) + SC-01 to SC-12 live transcripts
+├── scripts/                  # helper scripts for live runs and transcript hygiene
+│   ├── live_setup.py         # rebuilds throwaway live sandbox folder
+│   ├── run_live.py           # captures merged, chronological output of a live run
+│   └── scan_transcripts.py   # stdlib secrets/path scanner (UTF-16 BOM aware)
 ├── sandbox/                  # the development sandbox folder with sample files (git-ignored)
 ├── src/
 │   └── assistant/
 │       ├── __init__.py
 │       ├── __main__.py       # `python -m assistant` -> cli.main()
 │       ├── cli.py            # entry point; the only module that prints or prompts
-│       ├── agent.py          # the tool-calling loop
-│       ├── llm.py            # LLMClient interface + the real provider client
+│       ├── agent.py          # SYSTEM_PROMPT + Agent tool-calling loop
+│       ├── llm.py            # LLMClient protocol, GroqLLMClient, build_llm_client
 │       ├── logtext.py        # log-safe text sanitization (file names are untrusted too)
-│       ├── config.py         # env loading, SANDBOX_DIR, MODEL_NAME, MAX_ITERATIONS, size caps, timeouts
+│       ├── config.py         # env loading, Settings, defaults (limits, timeout, retries)
 │       ├── errors.py         # AssistantError hierarchy
 │       ├── models.py         # shared data types: Message, ToolRequest, ToolResult, ToolSchema, LLMResponse
 │       └── tools/
-│           ├── __init__.py   # build_default_registry(settings, confirm_rename=None)
-│           ├── registry.py   # name -> function map, JSON schemas, argument validation
-│           ├── _sandbox.py   # path guard: resolve, confine to the root, refuse escapes
-│           ├── _text.py      # shared cleaning of file text (control characters, length cap)
-│           ├── list_files.py # list entries in the sandbox (or a subfolder of it)
-│           ├── read_file.py  # read one text file -> cleaned, capped text
-│           └── rename_file.py# rename one file inside the sandbox, never overwrite
+│           ├── __init__.py   # build_default_registry(settings, confirm_rename=None) + ConfirmRename
+│           ├── registry.py   # ToolRegistry, ToolFunction, jsonschema validation
+│           ├── _sandbox.py   # path guard: resolve_in_sandbox, validate_new_name, link/name checks
+│           ├── _text.py      # clean_text: strip control/invisible chars, collapse whitespace, cap length
+│           ├── list_files.py # build_list_files_tool: list entries in sandbox or subfolder
+│           ├── read_file.py  # build_read_file_tool: read UTF-8 text file -> cleaned, capped text
+│           └── rename_file.py# build_rename_file_tool: safe rename within same folder, optional confirm
 ├── tests/
 │   ├── __init__.py
-│   ├── conftest.py           # shared fixtures, including a tmp_path sandbox with sample files
-│   ├── fakes.py              # FakeLLM, response builders, assert_history_valid
-│   ├── test_agent_*.py       # core, dispatch, guards, truncation (one file per loop concern)
+│   ├── conftest.py           # shared tmp_path sandbox fixture with sample files and outside secret
+│   ├── fakes.py              # FakeLLM, RunResult, run_scripted, response builders, assert_history_valid
+│   ├── helpers.py            # build_echo_registry, make_link (symlink/junction fallback)
+│   ├── scenario_data.py      # typed records for SC-01 to SC-12
+│   ├── test_agent_core.py
+│   ├── test_agent_dispatch.py
+│   ├── test_agent_e2e.py
+│   ├── test_agent_guards.py
+│   ├── test_agent_prompt.py
+│   ├── test_agent_truncation.py
 │   ├── test_cli.py
 │   ├── test_config.py
+│   ├── test_default_registry.py
 │   ├── test_errors.py
-│   ├── test_llm_client.py
-│   ├── test_models.py
-│   ├── test_registry.py
-│   ├── test_sandbox.py       # hostile paths: .., absolute, symlink out, junction, drive letters, ADS, reserved names
-│   ├── test_text.py
+│   ├── test_fakes.py
 │   ├── test_list_files.py
+│   ├── test_live_llm.py      # @pytest.mark.live smoke test, deselected by default
+│   ├── test_live_setup.py
+│   ├── test_llm_client.py
+│   ├── test_logging.py
+│   ├── test_logtext.py
+│   ├── test_models.py
+│   ├── test_package.py
 │   ├── test_read_file.py
-│   ├── test_rename_file.py   # clash, missing source, move-out attempt, invalid new name
-│   ├── test_scenarios.py     # replays docs/scenarios.md with scripted fakes
-│   └── test_live_llm.py      # @pytest.mark.live smoke test, deselected by default
-├── README.md                 # goal and "what failed / what I learned" notes
-├── pyproject.toml            # ruff, mypy, pytest settings
+│   ├── test_registry.py
+│   ├── test_rename_file.py
+│   ├── test_run_live.py
+│   ├── test_sandbox.py       # hostile paths: .., absolute, symlink out, junction, drive letters, ADS, reserved names
+│   ├── test_sandbox_fixture.py
+│   ├── test_sandbox_guard.py
+│   ├── test_scan_transcripts.py
+│   ├── test_scenarios.py     # replays SC-01..SC-12 and checks heading/mapping consistency
+│   └── test_text.py
+├── README.md                 # setup, usage, safety model, known limits, lessons learned
+├── pyproject.toml            # setuptools, ruff, strict mypy, pytest settings
 ├── requirements.txt          # pinned runtime dependencies
-├── requirements-dev.txt      # pinned pytest, ruff, mypy
-├── .env.example              # placeholder API key, model name and SANDBOX_DIR (committed)
+├── requirements-dev.txt      # pinned pytest, ruff, mypy, types-jsonschema
+├── .env.example              # placeholder LLM_API_KEY, MODEL_NAME, SANDBOX_DIR, optional limits
 ├── .env                      # real keys (git-ignored)
 └── .gitignore
 ```
-
-Only create a file when a feature needs it. This tree is the target, not a checklist. A `trace.py` (render or save the step-by-step run) is not planned; add it only if the scenario write-ups need it.
 
 ---
 
@@ -126,20 +145,20 @@ Only create a file when a feature needs it. This tree is the target, not a check
 
 | Module | Responsibility | May import | Must not import |
 |---|---|---|---|
-| `cli.py` | Read the user's request, call the agent, print the answer, configure logging, wire everything together, ask for rename confirmation if that option is chosen, map errors to exit codes | `agent`, `llm` (`build_llm_client`), `tools` (`build_default_registry` only), `config`, `errors` | individual tool modules, `tools._sandbox` |
-| `agent.py` | Keep the message history, call the LLM, dispatch tool requests, enforce `max_iterations`, stop on a final answer, truncate observations, log one line per step | `llm` (the `LLMClient` protocol), `models`, `tools.registry`, `config`, `errors` | `cli`, individual tool modules |
-| `llm.py` | The `LLMClient` protocol, the real provider client and the retry wrapper: build the request, send it, parse the reply, apply timeouts | `models`, `config`, `errors` | `agent`, `tools` |
-| `logtext.py` | Sanitize untrusted strings (file names, paths, file text) for single-line, bounded logging | stdlib | `agent`, `llm`, `tools`, `cli` |
+| `cli.py` | Parse CLI args, configure logging on `stderr`, prompt for `[y/N]` rename confirmation, wire `Settings`, `ToolRegistry`, `LLMClient`, and `Agent`, run single or interactive mode, map errors to exit codes (`0`, `1`, `2`, `3`, `4`, `130`) | `agent`, `llm` (`LLMClient`, `build_llm_client`), `tools` (`ConfirmRename`, `build_default_registry`), `config`, `errors` | individual tool modules, `tools._sandbox` |
+| `agent.py` | Keep immutable message `history`, expose `SYSTEM_PROMPT`, call the LLM, dispatch tool requests sequentially, enforce `max_iterations`, stop on a final answer, catch `ToolError` and truncate observations, log one line per step/call | `llm` (`LLMClient`), `logtext`, `models`, `tools.registry`, `errors` | `cli`, `config`, individual tool modules |
+| `llm.py` | `LLMClient` protocol, `GroqLLMClient`, and `build_llm_client`: build OpenAI-compatible requests, enforce timeout and 5 MB response cap, bounded retries with `Retry-After` capping, secret-safe error mapping | `httpx`, `models`, `config`, `errors` | `agent`, `tools` |
+| `logtext.py` | `safe_log_text`: sanitize untrusted strings (file names, paths, tool args) for single-line, bounded logging | stdlib | `agent`, `llm`, `tools`, `cli` |
 | `models.py` | Shared data types (`Message`, `ToolRequest`, `ToolResult`, `ToolSchema`, `LLMResponse`) | stdlib | everything else in the package |
-| `tools/registry.py` | Hold tool schemas and functions, look up by name, validate arguments, run the tool, convert failures to `ToolError` | `models`, `errors` | `agent`, `llm`, individual tool modules |
-| `tools/__init__.py` | `build_default_registry`: create the registry, bind the sandbox root, register the three tools | `tools.registry`, tool modules, `tools._sandbox`, `config`, `models` | `agent`, `llm` |
-| `tools/_sandbox.py` | The path guard: take the sandbox root and a model-supplied relative path, resolve it (following symlinks), confirm it is still inside the root, and return a safe `Path` or raise `ToolError`; reject absolute paths, `..` that escapes, symlinks and junctions that leave the folder | `errors`, stdlib | everything else in the package |
-| `tools/list_files.py` | One tool: list names, types and sizes of entries in the sandbox or a subfolder; an empty folder is a normal reply | `models`, `errors`, `config`, `tools._sandbox`, `tools._text` | `agent`, `llm`, `registry` (the `ToolFunction` type alias is the one exception) |
-| `tools/read_file.py` | One tool: read a text file through the guard, refuse binary or unreadable files with a clear message, clean and cap the length | `models`, `errors`, `config`, `tools._sandbox`, `tools._text` | `agent`, `llm`, `registry` (same exception) |
-| `tools/rename_file.py` | One tool: rename a file through the guard; the new name must be a plain file name (no separators), must not already exist, and must stay in the same folder | `models`, `errors`, `tools._sandbox` | `agent`, `llm`, `registry` (same exception) |
-| `tools/_text.py` | Clean file text before it reaches the model: drop control and invisible characters, collapse whitespace, cap length | stdlib | everything else in the package |
-| `config.py` | Load `.env`, expose `Settings` and constants (`SANDBOX_DIR`, `MAX_ITERATIONS`, `MAX_FILE_CHARS`, `MAX_OBSERVATION_CHARS`, `MAX_LIST_ENTRIES`, timeouts) | stdlib, `python-dotenv`, `errors` | everything else in the package |
-| `errors.py` | Exception hierarchy (`AssistantError`, `ToolError`, `SandboxError`, `LLMError`, `MaxIterationsError`, `ConfigError`) | nothing | everything else in the package |
+| `tools/registry.py` | `ToolRegistry` and `ToolFunction`: store schemas/handlers, look up by name, validate arguments with `jsonschema.Draft202012Validator`, convert failures to `ToolError` subclasses | `jsonschema`, `models`, `errors` | `agent`, `llm`, individual tool modules |
+| `tools/__init__.py` | `build_default_registry(settings: Settings, confirm_rename: ConfirmRename | None = None) -> ToolRegistry` and re-export `ConfirmRename` | `tools.registry`, `tools.list_files`, `tools.read_file`, `tools.rename_file`, `config` | `agent`, `llm` |
+| `tools/_sandbox.py` | Single path guard (`resolve_in_sandbox`, `validate_new_name`, `display_path`, `is_link_stat`, `paths_equal`, `LINK_REPARSE_TAGS`, `MAX_NAME_LENGTH`): reject escapes, absolute/UNC/drive/`\\?\` paths, links leaving root, reserved Windows names, trailing dots/spaces, and `:` | `errors`, stdlib | everything else in the package |
+| `tools/list_files.py` | `build_list_files_tool`: list entries (name, type, size) of the sandbox or a subfolder up to `max_entries`; label links `[link]` without following them; empty folder is a normal reply | `models`, `errors`, `tools._sandbox`, `tools._text`, `tools.registry` (`ToolFunction`) | `agent`, `llm`, `config` |
+| `tools/read_file.py` | `build_read_file_tool`: read one regular UTF-8 text file through the guard up to `max_read_bytes`, refuse binary files, clean and cap at `max_file_chars` with a truncation marker | `models`, `errors`, `tools._sandbox`, `tools._text`, `tools.registry` (`ToolFunction`) | `agent`, `llm`, `config` |
+| `tools/rename_file.py` | `build_rename_file_tool` and `ConfirmRename`: rename one existing regular file (no links via `_lexical_source`), validate new name, refuse case-insensitive clashes before and after confirmation, never overwrite or move out | `models`, `errors`, `logtext`, `tools._sandbox`, `tools.registry` (`ToolFunction`) | `agent`, `llm`, `config` |
+| `tools/_text.py` | `clean_text`: drop control and invisible characters, collapse whitespace, cap length with truncation marker | stdlib | everything else in the package |
+| `config.py` | Load `.env` via `dotenv_values`, expose immutable `Settings` (`llm_api_key` with `repr=False`) and defaults (`MAX_ITERATIONS=10`, `MAX_READ_BYTES=200000`, `MAX_FILE_CHARS=6000`, `MAX_OBSERVATION_CHARS=8000`, `MAX_LIST_ENTRIES=200`, LLM timeout `30.0` s, retries `2`) | stdlib, `python-dotenv`, `errors` | everything else in the package |
+| `errors.py` | Exception hierarchy (`AssistantError`, `ToolError`, `UnknownToolError`, `InvalidArgumentsError`, `ToolExecutionError`, `SandboxError`, `LLMError`, `APIError`, `RateLimitError`, `LLMTimeoutError`, `MaxIterationsError`, `ConfigError`) | nothing | everything else in the package |
 
 ---
 

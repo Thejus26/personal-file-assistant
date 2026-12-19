@@ -3,7 +3,7 @@
 - **Document**: `context/code-build.md`
 - **Component**: Environment, Dependencies, Testing Harness & Quality Gates
 - **Target Stack**: Python 3.10+, `.venv` virtual environment, pytest, ruff, mypy
-- **Status**: Authoritative Build Specification. Nothing is built yet: `.venv`, the requirements files and `pyproject.toml` do not exist and are created by the first feature that needs them.
+- **Status**: Authoritative Build Specification, matching the implemented repository (specs 01–22).
 - **Enforced by**: `.claude/rules/build.md` and the `guard-python-env.py` hook (mirrored in `.agents/`)
 
 ---
@@ -45,14 +45,14 @@ Copy-Item .env.example .env   # then put your real API key in .env
 New-Item -ItemType Directory -Force sandbox        # throwaway folder with sample files for manual runs
 ```
 
-Suggested starting contents:
+Current pinned contents:
 
 | File | Contents |
 |---|---|
-| `requirements.txt` | `python-dotenv`, `jsonschema` (or `pydantic`) for argument validation, plus the HTTP library or provider SDK that `llm.py` uses. Choose it when `llm.py` is built, as in project 01. No HTML or search libraries are needed. Pin versions. |
-| `requirements-dev.txt` | `pytest`, `ruff`, `mypy`, `types-jsonschema` (and `graphify` if you use the knowledge graph). Pin versions. |
-| `.env.example` | `LLM_API_KEY=your-key-here`, `MODEL_NAME=your-model-name`, `SANDBOX_DIR=sandbox` (a relative path is resolved against the project root; use a dedicated folder, never a folder of real documents), plus optional overrides for limits such as `MAX_ITERATIONS`, `MAX_FILE_CHARS` and `MAX_READ_BYTES`. Names are provider-neutral; see `specs/config-loading.md` once it exists. |
-| `.gitignore` | `.venv/`, `.env`, `sandbox/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `graphify-out/` |
+| `requirements.txt` | `python-dotenv==1.2.4`, `jsonschema==4.26.0`, `httpx==0.29.0` |
+| `requirements-dev.txt` | `pytest==9.2.0`, `ruff==0.17.7`, `mypy==2.5.0`, `types-jsonschema==4.26.0.20261006` |
+| `.env.example` | Required: `LLM_API_KEY=your-key-here`, `MODEL_NAME=openai/gpt-oss-120b`, `SANDBOX_DIR=sandbox` (relative paths resolve against the project root; use a dedicated folder only). Optional commented defaults: `MAX_ITERATIONS=10`, `MAX_READ_BYTES=200000`, `MAX_FILE_CHARS=6000`, `MAX_OBSERVATION_CHARS=8000`, `MAX_LIST_ENTRIES=200`. |
+| `.gitignore` | `.venv/`, `.env`, `.env.*` (`!.env.example`), `sandbox/`, `build/`, `dist/`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `graphify-out/`, `*.egg-info/`, `.agents/`, `.claude/` |
 
 Offline tests need no key and no `SANDBOX_DIR`: they build their own sandbox in `tmp_path`.
 
@@ -69,13 +69,17 @@ Offline tests need no key and no `SANDBOX_DIR`: they build their own sandbox in 
 | **Format** | `.\.venv\Scripts\python.exe -m ruff format .` |
 | **Format check** | `.\.venv\Scripts\python.exe -m ruff format --check .` |
 | **Type check** | `.\.venv\Scripts\python.exe -m mypy src` |
-| **Run the file assistant** | `.\.venv\Scripts\python.exe -m assistant` (works inside `SANDBOX_DIR` only) |
-| **Live smoke test** (real LLM, throwaway files; opt-in) | `.\.venv\Scripts\python.exe -m pytest -q -m live` |
+| **Run the file assistant (interactive)** | `.\.venv\Scripts\python.exe -m assistant` (works inside `SANDBOX_DIR` only) |
+| **Run one request** | `.\.venv\Scripts\python.exe -m assistant "Summarize meeting-2024-03.txt."` (`-v` INFO, `-vv` DEBUG) |
+| **Live smoke test** (real LLM, opt-in) | `.\.venv\Scripts\python.exe -m pytest -q -m live` |
+| **Rebuild live throwaway folder** | `.\.venv\Scripts\python.exe scripts\live_setup.py` |
+| **Run scripted live scenario** | `.\.venv\Scripts\python.exe scripts\run_live.py SC-03 "<request>" --out out.txt` |
+| **Scan transcripts for secrets** | `.\.venv\Scripts\python.exe scripts\scan_transcripts.py docs\transcripts` |
 | **Add a dependency** | install it with `.\.venv\Scripts\python.exe -m pip install <pkg>`, then pin it in the right requirements file |
 
 Never call the global `python`, `pip`, `pytest`, `ruff`, or `mypy`. The hook denies it.
 
-Exact CLI flags (for example a log level or a transcript option) are decided when `cli.py` is built, and this table is updated then.
+CLI exit codes: `0` ok, `1` LLM error, `2` usage error, `3` config error, `4` max steps reached, `130` interrupted (`Ctrl+C`).
 
 ---
 
@@ -95,7 +99,7 @@ Two further checks are done by hand, before a feature that touches the loop, the
 
 Symlink and junction tests: creating a symlink on Windows needs Developer Mode or an elevated shell. Those tests try to create the link and `pytest.skip` with a clear reason if the OS refuses. A skipped escape test is not a pass, so run them at least once on a machine where they can run, and note the result in `README.md`.
 
-The proposed `pyproject.toml` (created with the first feature; `pip install -e .` uses the `[build-system]` and `[project]` tables):
+The actual `pyproject.toml` (`pip install -e .` uses the `[build-system]` and `[project]` tables):
 
 ```toml
 [build-system]
@@ -113,6 +117,8 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+# Hook scripts are stdlib-only guard tooling, not part of the package.
+extend-exclude = [".claude", ".agents"]
 
 [tool.ruff.format]
 # ruff also formats Python code blocks inside Markdown; keep the spec docs as written.
@@ -159,4 +165,4 @@ Never put real API keys in CI for the default test run; the suite is offline, an
 
 ## 6. Docker
 
-Not used in this project. Project 06 (coding agent) introduces Docker for sandboxing generated code. Here the sandbox is a path guard in `tools/_sandbox.py`, not OS-level isolation, so its safety comes from the guard, the three-tool limit and the size caps described in `coding-standards.md`. Whether to add an OS-level restriction on top is an open question in `project-overview.md`; if it is answered yes, update this section.
+Not used in this project. Project 06 (coding agent) introduces Docker for sandboxing generated code. Here the sandbox is a path guard in `tools/_sandbox.py` (Option A, decided in [`docs/sandbox-decision.md`](../docs/sandbox-decision.md)), not OS-level isolation, so its safety comes from the guard, the three-tool limit, rename confirmation, and the size caps described in `coding-standards.md`.
