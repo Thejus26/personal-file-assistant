@@ -12,6 +12,8 @@ __pycache__/
 .mypy_cache/
 graphify-out/
 *.egg-info/
+.agents/
+.claude/
 
 # Keep the live-run logs that back docs/trace-review.md (a global *.log rule would hide them)
 !docs/traces/*.log
