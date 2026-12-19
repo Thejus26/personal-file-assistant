@@ -93,7 +93,7 @@ def _replay(sandbox: Sandbox, scenario_id: str) -> Scenario:
     return scenario
 
 
-def _e2e_test_names(path: Path) -> set[str]:
+def _test_names(path: Path) -> set[str]:
     """Return top-level ``test_*`` function names defined in ``path``."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     return {
@@ -147,9 +147,15 @@ def test_every_scenario_is_mapped() -> None:
     extra = sorted(mapped_ids - doc_ids)
     assert not extra, f"COVERED_BY mapping(s) without heading in docs/scenarios.md: {extra}"
 
-    e2e_tests = _e2e_test_names(_E2E_TEST_PATH)
+    e2e_tests = _test_names(_E2E_TEST_PATH)
+    own_tests = _test_names(Path(__file__).resolve())
     for scenario_id, target in COVERED_BY.items():
         if target == "test_scenarios":
+            number = scenario_id.removeprefix("SC-")
+            assert any(name.startswith(f"test_sc{number}_") for name in own_tests), (
+                f"{scenario_id} maps to 'test_scenarios' but no test_sc{number}_* function "
+                f"exists in {Path(__file__).name}"
+            )
             continue
         assert target in e2e_tests, (
             f"{scenario_id} maps to {target!r}, which is not a test function in "

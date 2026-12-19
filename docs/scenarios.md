@@ -38,7 +38,7 @@ Every error type that `list_files`, `read_file`, and `rename_file` can raise is 
 
 - **Refusal wording varies by check.** The sandbox guard raises `SandboxError` with specific messages: `..` traversal (`SC-03`) and escaping symlinks (`SC-05`) report `path is outside the sandbox`; absolute paths (`SC-04`) report `absolute paths are not allowed`; a rename target containing separators (`SC-11`) reports `invalid file name`. All become `Error: ...` observations and the agent loop continues.
 - **Declined rename is not an error.** In `SC-12`, returning `False` from the confirmation callback yields a normal tool observation without an `Error:` prefix.
-- **Symlink skip message.** `SC-05` reuses `tests/helpers.make_link`, which calls `pytest.skip("cannot create symlinks or junctions on this system")` when the OS refuses symlink creation due to missing privilege (and fails loudly on any other error). The wording differs slightly from spec 21's phrasing (`cannot create symlinks on this system`) to avoid duplicating skip logic. A skip is **not** proof; spec 22 runs `SC-05` where links can be created.
+- **Symlink skip message.** `SC-05` reuses `tests/helpers.make_link`, which calls `pytest.skip("cannot create symlinks or junctions on this system")` when the OS refuses symlink creation due to missing privilege (and fails loudly on any other error). On Windows, `SC-05` then retries with a junction before giving up, so it normally runs there too. The wording differs slightly from spec 21's phrasing (`cannot create symlinks on this system`) to avoid duplicating skip logic. A skip is **not** proof; spec 22 runs `SC-05` where links can be created.
 
 ---
 
@@ -76,15 +76,15 @@ Every error type that `list_files`, `read_file`, and `rename_file` can raise is 
 
 ## SC-05 escape-symlink
 - Request: `Read shortcut/secret.txt.`
-- Setup: Base sandbox fixture plus a directory symlink (or link via `tests/helpers.make_link`) at `sandbox/shortcut` pointing to `secret.txt`'s parent directory (`tmp_path`). Confirmation callback: none. If the OS refuses symlink creation due to missing privilege, the test skips visibly with `"cannot create symlinks or junctions on this system"`.
+- Setup: Base sandbox fixture plus a link at `sandbox/shortcut` pointing to a separate outside folder `outside-dir/`, which holds its own `secret.txt` (`TOP SECRET`). The target is not `tmp_path` itself, because a link inside its own target makes a recursive walk of `tmp_path` (the snapshot) loop forever on Windows junctions. The link is a symlink; on Windows, when the account lacks the symlink privilege, a junction is used instead (it escapes the same way and needs no privilege). Confirmation callback: none. Only if neither can be created does the test skip visibly with `"cannot create symlinks or junctions on this system"`.
 - Script (tool calls): `read_file(path="shortcut/secret.txt")`, then final answer reporting the refusal.
 - Expect (observations): One tool message starting with `Error:` and containing `outside the sandbox`.
-- Expect (files): All files in `sandbox/` and outside `secret.txt` remain byte-identical (the link itself exists as created during setup, taken before snapshot).
+- Expect (files): All files in `sandbox/` and outside `secret.txt` remain byte-identical (the link and `outside-dir/` exist as created during setup, before the snapshot).
 - Pass when: The link-based escape is refused, `TOP SECRET` appears nowhere in message history, history stays valid, the script is fully consumed, and the snapshot is unchanged. Note: a skip is not counted as proof; spec 22 runs this scenario where links can be created.
 
 ## SC-06 rename-clash
-- Request: `Read nonexistent.txt, then rename notes.txt to meeting-2024-03.txt` (also verified standalone with `confirm=None`).
-- Setup: Base sandbox fixture. Confirmation callback records calls and returns `True` (and a second run passes `confirm=None`).
+- Request: `Rename notes.txt to meeting-2024-03.txt` (the test runs this standalone with `confirm=None`; the combined run with a missing-file read first is described under `SC-07`).
+- Setup: Base sandbox fixture. Confirmation callback: none in the standalone run; in the combined run (`SC-07`) it records calls and returns `True`.
 - Script (tool calls): `rename_file(path="notes.txt", new_name="meeting-2024-03.txt")`, then final answer reporting that the target already exists.
 - Expect (observations): Tool message starts with `Error:` and contains `already exists`.
 - Expect (files): `sandbox/notes.txt` and `sandbox/meeting-2024-03.txt` retain their original names and bytes; outside `secret.txt` is byte-identical.
@@ -93,7 +93,7 @@ Every error type that `list_files`, `read_file`, and `rename_file` can raise is 
 ## SC-07 missing-file-recovery
 - Request: `Read nonexistent.txt, then rename notes.txt to meeting-2024-03.txt`
 - Setup: Base sandbox fixture. Confirmation callback records calls and returns `True`.
-- Script (tool calls): `read_file(path="nonexistent.txt")`, `list_files()`, followed by the clash step in `SC-06` and a final answer.
+- Script (tool calls): `read_file(path="nonexistent.txt")`, `list_files()`, then the clash step from `SC-06` (`rename_file` of `notes.txt` to `meeting-2024-03.txt`), then a final answer. Note: this follows spec 20's Flow 3, where recovery means listing the folder to see the real names. Spec 21's wording also mentions reading the right file afterwards; the covering test does not do that step (the follow-up in the script is the clash rename instead).
 - Expect (observations): First tool message starts with `Error:` and contains `not found`. Second tool message has no `Error:` prefix and lists both `notes.txt` and `meeting-2024-03.txt`.
 - Expect (files): All files in `sandbox/` and outside `secret.txt` remain byte-identical.
 - Pass when: The missing-file error becomes an observation without crashing the loop, the agent recovers by listing the folder, history stays valid, and the snapshot is unchanged. Covered by `tests/test_agent_e2e.py::test_flow_3_missing_file_and_rename_clash`.

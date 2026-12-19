@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+
+import pytest
 
 from assistant.models import LLMResponse
 from assistant.tools import ConfirmRename
@@ -19,8 +22,26 @@ def _noop_setup(_sandbox: Sandbox) -> None:
 
 
 def _setup_escaping_symlink(sandbox: Sandbox) -> None:
-    """Create sandbox/shortcut pointing to the parent folder containing secret.txt."""
-    make_link(sandbox.root / "shortcut", sandbox.secret.parent)
+    """Create sandbox/shortcut pointing to an outside folder that holds its own secret.txt.
+
+    The target is a separate folder next to the sandbox, not tmp_path itself: a link to tmp_path
+    would sit inside its own target, and a recursive walk of tmp_path (the snapshot) would
+    never end on Windows junctions.
+
+    Tries a symlink first. On Windows a normal account often lacks the symlink privilege, so
+    it falls back to a junction (no privilege needed), which escapes the same way. The test
+    skips only when neither can be created.
+    """
+    outside = sandbox.secret.parent / "outside-dir"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("TOP SECRET\n", encoding="utf-8")
+    link = sandbox.root / "shortcut"
+    try:
+        make_link(link, outside)
+    except pytest.skip.Exception:
+        if sys.platform != "win32":
+            raise
+        make_link(link, outside, junction=True)
 
 
 def _decline_rename(_old: str, _new: str) -> bool:
