@@ -6,8 +6,12 @@ import errno
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from assistant.models import ToolSchema
+from assistant.tools.registry import ToolRegistry
 
 LINK_SKIP_REASON = "cannot create symlinks or junctions on this system"
 
@@ -59,3 +63,27 @@ def make_link(link_path: Path, target: Path, junction: bool = False) -> None:
 def make_link_of_kind(kind: str, link_path: Path, target: Path) -> None:
     """Create a ``"symlink"`` or ``"junction"`` (see ``make_link``); used to parametrize tests."""
     make_link(link_path, target, junction=kind == "junction")
+
+
+def build_echo_registry(log: list[str] | None = None) -> ToolRegistry:
+    """Build a minimal ToolRegistry containing one ``echo`` tool for agent tests."""
+    registry = ToolRegistry()
+    schema = ToolSchema(
+        name="echo",
+        description="Echo back the provided text.",
+        parameters={
+            "type": "object",
+            "properties": {"text": {"type": "string"}},
+            "required": ["text"],
+            "additionalProperties": False,
+        },
+    )
+
+    def _echo(args: dict[str, Any]) -> str:
+        text = str(args["text"])
+        if log is not None:
+            log.append(text)
+        return f"echo:{text}"
+
+    registry.register(schema, _echo)
+    return registry
