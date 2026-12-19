@@ -10,13 +10,14 @@ from typing import Any, NamedTuple
 
 from assistant.errors import ToolExecutionError
 from assistant.models import ToolSchema
-from assistant.tools._sandbox import MAX_NAME_LENGTH, display_path, resolve_in_sandbox
+from assistant.tools._sandbox import (
+    LINK_REPARSE_TAGS,
+    MAX_NAME_LENGTH,
+    display_path,
+    resolve_in_sandbox,
+)
 from assistant.tools._text import clean_text
 from assistant.tools.registry import ToolFunction
-
-# Windows reparse tags for a directory symlink and a junction (mount point). Matching the tag,
-# not the generic reparse-point attribute, avoids flagging OneDrive placeholder folders.
-_LINK_REPARSE_TAGS = frozenset({0xA000000C, 0xA0000003})
 
 # Characters that could start a new line in the output (clean_text keeps \n and \t).
 _LINE_BREAK_RE = re.compile(r"[\r\n\t\u2028\u2029]")
@@ -56,7 +57,7 @@ def _is_reparse_link(entry: os.DirEntry[str]) -> bool:
         tag = getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0)
     except OSError:
         return False
-    return bool(tag in _LINK_REPARSE_TAGS)
+    return tag in LINK_REPARSE_TAGS
 
 
 def _is_link(entry: os.DirEntry[str], resolved_dir: Path) -> bool:

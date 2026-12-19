@@ -2,68 +2,29 @@
 
 from __future__ import annotations
 
-import errno
-import subprocess
+import stat
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from assistant.errors import SandboxError
-from assistant.tools._sandbox import display_path, resolve_in_sandbox, validate_new_name
+from assistant.tools._sandbox import (
+    display_path,
+    is_link_stat,
+    paths_equal,
+    resolve_in_sandbox,
+    validate_new_name,
+)
 from tests.conftest import Sandbox
-
-_LINK_SKIP_REASON = "cannot create symlinks or junctions on this system"
+from tests.helpers import make_link
 
 # The three refusal messages of the guard. Each hostile test pins the one it is meant to reach,
 # so a refusal from an earlier, unrelated check cannot make a containment test pass vacuously.
 _MSG_OUTSIDE = "path is outside the sandbox"
 _MSG_ABSOLUTE = "absolute paths are not allowed"
 _MSG_INVALID = "invalid path"
-
-_WINERROR_PRIVILEGE_NOT_HELD = 1314
-
-
-def _symlink_refused(exc: OSError) -> bool:
-    """Return True if exc means the OS refuses to create symlinks (a missing privilege)."""
-    return getattr(exc, "winerror", None) == _WINERROR_PRIVILEGE_NOT_HELD or exc.errno in (
-        errno.EPERM,
-        errno.EACCES,
-    )
-
-
-def make_link(link_path: Path, target: Path, junction: bool = False) -> None:
-    """Create a symlink or Windows junction, or skip if the OS refuses.
-
-    Only a real refusal skips. If the junction command claims success but no link exists, or a
-    symlink fails for any reason other than a missing privilege, the test fails loudly so a
-    broken helper is never recorded as an environment limit.
-    """
-    if junction:
-        if sys.platform != "win32":
-            pytest.skip("junctions are only supported on Windows")
-        try:
-            # unsafe-ok: fixed argv, test only
-            subprocess.run(  # noqa: S603
-                ["cmd", "/c", "mklink", "/J", str(link_path), str(target)],  # noqa: S607
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-        except (OSError, subprocess.CalledProcessError):
-            pytest.skip(_LINK_SKIP_REASON)
-        if not link_path.exists():
-            pytest.fail("mklink /J reported success but the junction does not exist")
-        return
-
-    try:
-        link_path.symlink_to(target, target_is_directory=target.is_dir())
-    except NotImplementedError:
-        pytest.skip(_LINK_SKIP_REASON)
-    except OSError as exc:
-        if not _symlink_refused(exc):
-            raise
-        pytest.skip(_LINK_SKIP_REASON)
 
 
 def _assert_error_is_path_free(exc: BaseException, sandbox: Sandbox) -> None:
@@ -217,6 +178,26 @@ def test_name_tricks_rejected(sandbox: Sandbox, user_path: str) -> None:
         pytest.param("a" * 256, id="too-long"),
         pytest.param("x.", id="trailing-dot"),
         pytest.param("x ", id="trailing-space"),
+        pytest.param("a\u202eb", id="right-to-left-override"),
+        pytest.param("a\u200bb", id="zero-width-space"),
+        pytest.param("a\u0085b", id="next-line"),
+        pytest.param("a\u009bb", id="csi-control"),
+        pytest.param("a\x7fb", id="delete"),
+        pytest.param("a\u2028b", id="line-separator"),
+        pytest.param("a\u2029b", id="paragraph-separator"),
+        pytest.param("a\u2060b", id="word-joiner"),
+        pytest.param("a\ufeffb", id="byte-order-mark"),
+        pytest.param("a\u202ab", id="left-to-right-embedding"),
+        pytest.param("a\u2066b", id="left-to-right-isolate"),
+        pytest.param("a\u2069b", id="pop-directional-isolate"),
+        pytest.param("a\u00adb", id="soft-hyphen"),
+        pytest.param("a\u061cb", id="arabic-letter-mark"),
+        pytest.param("a\u206ab", id="deprecated-format-character"),
+        pytest.param("a\U000e0041b", id="tag-character"),
+        pytest.param("a\ufff9b", id="interlinear-annotation"),
+        pytest.param("a\u2065b", id="unassigned-ignorable"),
+        pytest.param("a\u3164b", id="hangul-filler"),
+        pytest.param("a\u2800b", id="blank-braille"),
     ],
 )
 def test_validate_new_name_rejected(sandbox: Sandbox, name: str) -> None:
@@ -231,11 +212,46 @@ def test_validate_new_name_rejected(sandbox: Sandbox, name: str) -> None:
     [
         pytest.param("notes-summary.txt", id="hyphenated"),
         pytest.param("my file.txt", id="with-space"),
+        pytest.param("résumé-été.txt", id="accented"),
+        pytest.param("报告.txt", id="cjk"),
+        pytest.param("می\u200cخواهم.txt", id="persian-zero-width-non-joiner"),
+        pytest.param("\U0001f468\u200d\U0001f469\u200d\U0001f467.txt", id="family-emoji-joiners"),
+        pytest.param("e\u0301.txt", id="combining-mark"),
+        pytest.param("\u05d0\u200f1.txt", id="right-to-left-mark"),
+        pytest.param("\u05d0\u200e1.txt", id="left-to-right-mark"),
+        pytest.param("\u2764\ufe0f.txt", id="emoji-variation-selector"),
     ],
 )
 def test_validate_new_name_accepted(name: str) -> None:
     """Req 6: valid file names are returned unchanged."""
     assert validate_new_name(name) == name
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        pytest.param({"st_mode": stat.S_IFREG | 0o644}, False, id="regular"),
+        pytest.param({"st_mode": stat.S_IFDIR | 0o755}, False, id="folder"),
+        pytest.param({"st_mode": stat.S_IFLNK | 0o777}, True, id="symlink"),
+        pytest.param({"st_mode": stat.S_IFDIR, "st_reparse_tag": 0xA0000003}, True, id="junction"),
+        pytest.param(
+            {"st_mode": stat.S_IFREG, "st_reparse_tag": 0xA000000C}, True, id="win-symlink"
+        ),
+        pytest.param({"st_mode": stat.S_IFREG, "st_reparse_tag": 0x9000001A}, False, id="onedrive"),
+    ],
+)
+def test_is_link_stat(fields: dict[str, int], expected: bool) -> None:
+    """is_link_stat flags symlinks and junctions, and ignores other reparse points."""
+    assert is_link_stat(SimpleNamespace(**fields)) is expected  # type: ignore[arg-type]
+
+
+def test_paths_equal_follows_the_os_case_rule() -> None:
+    """Paths differing only by case are equal on Windows and different elsewhere."""
+    upper, lower = Path("/Data/File.txt"), Path("/data/file.txt")
+
+    assert paths_equal(upper, upper)
+    assert paths_equal(upper, lower) is (sys.platform == "win32")
+    assert not paths_equal(upper, Path("/data/other.txt"))
 
 
 def test_display_path_formatting(sandbox: Sandbox) -> None:

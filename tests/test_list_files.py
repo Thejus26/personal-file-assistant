@@ -13,7 +13,7 @@ import pytest
 from assistant.errors import SandboxError, ToolExecutionError
 from assistant.tools.list_files import build_list_files_tool
 from tests.conftest import Sandbox
-from tests.test_sandbox import make_link
+from tests.helpers import make_link
 
 
 class FakeEntry:

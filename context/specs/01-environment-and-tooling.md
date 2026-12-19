@@ -102,6 +102,8 @@ Not applicable. Files created: `requirements.txt`, `requirements-dev.txt`, `pypr
 
 - **Contradiction flagged**: roadmap subtask 1.1.1 lists "a validation library" as a runtime dependency in this task, but `.claude/rules/build.md` says to add a package only when the current feature needs it. This spec follows the rule: the library arrives with spec 07.
 - Assumption: `graphify` is not added to `requirements-dev.txt` here. The graphify hook currently reports a missing graph; adding it is a separate decision for the user.
+- **Deviation (review F1)**: `[tool.ruff]` also sets `extend-exclude = [".claude", ".agents"]`, so `ruff check .` and `ruff format --check .` skip the stdlib-only hook scripts. Without it both gates fail on those scripts.
+- **Deviation (review F2)**: `.gitignore` keeps its earlier extra rules (`.env.*` with `!.env.example`, `*.egg-info/`, `*.pyc`, `build/`, `dist/`, the traces `.log` exception) in addition to the eight required entries.
 - Assumption: the exact package versions are the latest stable at implementation time.
 
 ## 11. Milestones

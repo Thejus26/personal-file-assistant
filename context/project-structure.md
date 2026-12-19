@@ -84,7 +84,7 @@ Principles:
 │       ├── errors.py         # AssistantError hierarchy
 │       ├── models.py         # shared data types: Message, ToolRequest, ToolResult, ToolSchema, LLMResponse
 │       └── tools/
-│           ├── __init__.py   # build_default_registry(sandbox_root)
+│           ├── __init__.py   # build_default_registry(settings, confirm_rename=None)
 │           ├── registry.py   # name -> function map, JSON schemas, argument validation
 │           ├── _sandbox.py   # path guard: resolve, confine to the root, refuse escapes
 │           ├── _text.py      # shared cleaning of file text (control characters, length cap)
