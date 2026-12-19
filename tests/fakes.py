@@ -3,9 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
 
+from assistant.agent import SYSTEM_PROMPT, Agent
+from assistant.config import (
+    DEFAULT_LLM_MAX_RETRIES,
+    DEFAULT_LLM_TIMEOUT_SECONDS,
+    DEFAULT_MAX_FILE_CHARS,
+    DEFAULT_MAX_ITERATIONS,
+    DEFAULT_MAX_LIST_ENTRIES,
+    DEFAULT_MAX_OBSERVATION_CHARS,
+    DEFAULT_MAX_READ_BYTES,
+    Settings,
+)
 from assistant.models import LLMResponse, Message, ToolRequest, ToolSchema
+from assistant.tools import ConfirmRename, build_default_registry
+
+if TYPE_CHECKING:
+    from tests.conftest import Sandbox
 
 _call_counter: int = 0
 
@@ -23,6 +39,11 @@ class FakeLLM:
         self._script: list[LLMResponse | Exception] = list(script)
         self._index: int = 0
         self.calls: list[tuple[tuple[Message, ...], tuple[ToolSchema, ...], str]] = []
+
+    @property
+    def remaining(self) -> int:
+        """Return the number of unused entries left in the script."""
+        return len(self._script) - self._index
 
     def send(
         self,
@@ -118,3 +139,73 @@ def assert_history_valid(messages: Sequence[Message]) -> None:
         raise AssertionError(
             f"Missing tool result for request id {pending_ids[0]!r} at end of history"
         )
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """Outcome of running a scripted request through the real Agent and default registry."""
+
+    answer: str | None
+    history: tuple[Message, ...]
+    calls: list[tuple[tuple[Message, ...], tuple[ToolSchema, ...], str]]
+    error: Exception | None
+    remaining: int
+
+    def raise_if_error(self) -> None:
+        """Re-raise the stored exception so a failing flow shows its real traceback."""
+        if self.error is not None:
+            raise self.error
+
+
+def run_scripted(
+    sandbox: Sandbox,
+    script: Sequence[LLMResponse | Exception],
+    request: str,
+    confirm: ConfirmRename | None = None,
+    settings_overrides: dict[str, int] | None = None,
+) -> RunResult:
+    """Run one request through the real Agent and default registry with a FakeLLM."""
+    # Build Settings directly from config defaults so .env is never read and Flow 4 can set
+    # max_observation_chars below max_file_chars (which load_settings rejects).
+    settings = Settings(
+        llm_api_key="test-key",
+        model_name="test-model",
+        sandbox_root=sandbox.root,
+        max_iterations=DEFAULT_MAX_ITERATIONS,
+        max_read_bytes=DEFAULT_MAX_READ_BYTES,
+        max_file_chars=DEFAULT_MAX_FILE_CHARS,
+        max_observation_chars=DEFAULT_MAX_OBSERVATION_CHARS,
+        max_list_entries=DEFAULT_MAX_LIST_ENTRIES,
+        llm_timeout_seconds=DEFAULT_LLM_TIMEOUT_SECONDS,
+        llm_max_retries=DEFAULT_LLM_MAX_RETRIES,
+    )
+    if settings_overrides:
+        settings = replace(settings, **settings_overrides)
+
+    fake = FakeLLM(script)
+    registry = build_default_registry(settings, confirm_rename=confirm)
+    agent = Agent(
+        fake,
+        registry,
+        system_prompt=SYSTEM_PROMPT,
+        max_iterations=settings.max_iterations,
+        max_observation_chars=settings.max_observation_chars,
+    )
+
+    answer: str | None = None
+    error: Exception | None = None
+    try:
+        answer = agent.run(request)
+    except AssertionError:
+        # Let FakeLLM's exhausted-script AssertionError fail the test loudly.
+        raise
+    except Exception as exc:
+        error = exc
+
+    return RunResult(
+        answer=answer,
+        history=agent.history,
+        calls=fake.calls,
+        error=error,
+        remaining=fake.remaining,
+    )

@@ -9,7 +9,8 @@ from typing import Protocol
 import pytest
 
 from assistant.models import LLMResponse, Message, ToolRequest, ToolResult, ToolSchema
-from tests.fakes import FakeLLM, assert_history_valid, final, tool_call, tool_calls
+from tests.conftest import Sandbox
+from tests.fakes import FakeLLM, assert_history_valid, final, run_scripted, tool_call, tool_calls
 
 
 class _LLMClientProtocol(Protocol):
@@ -263,3 +264,34 @@ def test_assert_history_valid_rejects_duplicate_request_ids_in_one_turn() -> Non
                 Message.assistant("", tool_requests=(r1, r2)),
             ]
         )
+
+
+def test_fakellm_remaining_tracks_unused_entries() -> None:
+    fake = FakeLLM([RuntimeError("boom"), final("ok")])
+    assert fake.remaining == 2
+
+    with pytest.raises(RuntimeError, match="boom"):
+        fake.send([Message.user("1")], [], "sys")
+    assert fake.remaining == 1
+
+    fake.send([Message.user("2")], [], "sys")
+    assert fake.remaining == 0
+
+    with pytest.raises(AssertionError, match="FakeLLM script exhausted"):
+        fake.send([Message.user("3")], [], "sys")
+    assert fake.remaining == 0
+
+
+def test_run_scripted_reraises_exhausted_script_assertion(sandbox: Sandbox) -> None:
+    with pytest.raises(AssertionError, match="FakeLLM script exhausted"):
+        run_scripted(sandbox, [tool_call("list_files", {})], "List files")
+
+
+def test_run_result_raise_if_error(sandbox: Sandbox) -> None:
+    ok = run_scripted(sandbox, [final("done")], "Say done")
+    ok.raise_if_error()
+
+    failed = run_scripted(sandbox, [RuntimeError("boom")], "Say done")
+    assert isinstance(failed.error, RuntimeError)
+    with pytest.raises(RuntimeError, match="boom"):
+        failed.raise_if_error()
