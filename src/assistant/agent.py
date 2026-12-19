@@ -7,6 +7,17 @@ from assistant.llm import LLMClient
 from assistant.models import Message, ToolRequest, ToolResult
 from assistant.tools.registry import ToolRegistry
 
+# Intentionally duplicated from tools/_text.py (TRUNCATION_MARKER_TEMPLATE):
+# agent.py must not import tool helper modules.
+_TRUNCATION_MARKER = "\n... [truncated, {n} more characters]"
+
+
+def _truncate(text: str, max_chars: int) -> str:
+    """Truncate text to max_chars and append a visible marker when over the limit."""
+    if len(text) <= max_chars:
+        return text
+    return f"{text[:max_chars]}{_TRUNCATION_MARKER.format(n=len(text) - max_chars)}"
+
 
 class Agent:
     """Runs a bounded LLM tool-calling loop over an in-process message history."""
@@ -31,7 +42,6 @@ class Agent:
         self._registry = registry
         self._system_prompt = system_prompt
         self._max_iterations = max_iterations
-        # Stored for spec 16 (bounded observations); not yet applied here.
         self._max_observation_chars = max_observation_chars
         self._history: list[Message] = []
 
@@ -45,16 +55,19 @@ class Agent:
         self._history.clear()
 
     def _dispatch(self, request: ToolRequest) -> ToolResult:
-        """Execute one tool request and convert ToolError into an error observation."""
+        """Execute one tool request, map ToolError to an error observation, and truncate."""
         try:
             content = self._registry.execute(request.name, request.arguments)
+            is_error = False
         except ToolError as exc:
-            return ToolResult(
-                tool_call_id=request.id,
-                content=f"Error: {exc}",
-                is_error=True,
-            )
-        return ToolResult(tool_call_id=request.id, content=content)
+            content = f"Error: {exc}"
+            is_error = True
+        # Hook point (spec 17): log WARNING when len(content) > self._max_observation_chars.
+        return ToolResult(
+            tool_call_id=request.id,
+            content=_truncate(content, self._max_observation_chars),
+            is_error=is_error,
+        )
 
     def run(self, user_input: str) -> str:
         """Send user input through the tool-calling loop and return the final answer."""
@@ -81,7 +94,6 @@ class Agent:
 
                 for request in response.tool_requests:
                     result = self._dispatch(request)
-                    # Hook point (spec 16): truncate content to self._max_observation_chars.
                     self._history.append(Message.tool(result))
             except BaseException:
                 # A failed run() must not leave a half-finished turn behind (for example an
