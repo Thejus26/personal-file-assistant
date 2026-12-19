@@ -197,7 +197,7 @@ def build_rename_file_tool(
             raise ToolExecutionError(f"could not rename '{shown_old}'") from exc
 
         logger.info(
-            "rename_file: %s -> %s",
+            "rename old='%s' new='%s'",
             safe_log_text(old_display),
             safe_log_text(new_display),
         )

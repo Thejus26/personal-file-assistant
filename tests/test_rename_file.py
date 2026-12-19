@@ -41,6 +41,7 @@ def test_rename_file_normal(sandbox: Sandbox, caplog: pytest.LogCaptureFixture) 
     records = [r for r in caplog.records if r.name.endswith("rename_file")]
     assert len(records) == 1
     assert records[0].levelno == logging.INFO
+    assert records[0].getMessage() == "rename old='notes.txt' new='notes-summary.txt'"
     assert "notes.txt" in records[0].getMessage()
     assert "notes-summary.txt" in records[0].getMessage()
 
